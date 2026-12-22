@@ -14,6 +14,7 @@ from monitors.paypal_monitor import check_paypal
 from monitors.qvapay_monitor import check_qvapay
 from monitors.transfer_monitor import check_transfers
 from monitors.api_health import check_api_health
+from monitors.lead_monitor import check_leads
 
 logger = setup_logger("bot")
 
@@ -32,6 +33,7 @@ def _schedule_jobs(app: Application):
         ("qvapay", check_qvapay, 600, 90),
         ("transfers", check_transfers, 900, 120),
         ("health", check_api_health, 300, 150),
+        ("leads", check_leads, 600, 180),
     ]
     for name, fn, interval, first in specs:
         try:
