@@ -168,6 +168,16 @@ async def get_period_summary(start_date: str):
             (SELECT COUNT(DISTINCT "userId") FROM public."Payment" WHERE "createdAt" >= {start_date} AND status = 'completed') AS paying_users
     """)
 
+async def get_stale_qvapay_payments(minutes: int):
+    return await query(
+        """SELECT p.*, u.name AS user_name, u.email AS user_email
+           FROM public."Payment" p JOIN public."User" u ON u.id = p."userId"
+           WHERE p.provider = 'qvapay' AND p.status = 'pending'
+             AND p."createdAt" < NOW() - ($1 || ' minutes')::interval
+           ORDER BY p."createdAt" ASC""",
+        str(minutes)
+    )
+
 async def get_stale_paypal_payments(minutes: int):
     return await query(
         """SELECT p.*, u.name AS user_name, u.email AS user_email

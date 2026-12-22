@@ -1,14 +1,16 @@
 import utils.db as db
 from utils.telegram import send_alert
+from config.settings import QVAPAY_TIMEOUT_MINUTES
 import logging
 
 logger = logging.getLogger(__name__)
 
 async def check_qvapay(bot=None):
     try:
-        payments = await db.get_pending_qvapay()
+        # Fase 3: timeout stale en vez de sondear todos los pending.
+        payments = await db.get_stale_qvapay_payments(QVAPAY_TIMEOUT_MINUTES)
         if payments:
-            msg = f"🔄 <b>QvaPay pendientes ({len(payments)})</b>\n\n"
+            msg = f"🟡 <b>QvaPay sin confirmar ({len(payments)})</b>\nLímite: {QVAPAY_TIMEOUT_MINUTES} min\n\n"
             for p in payments[:5]:
                 msg += f"• {p.get('qvapayId','N/A')} | ${p['amount']:.2f} | {p.get('user_email','?')}\n"
             if len(payments) > 5: msg += f"\n... y {len(payments)-5} más"
