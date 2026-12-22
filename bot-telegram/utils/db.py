@@ -174,7 +174,8 @@ async def get_stale_paypal_payments(minutes: int):
            FROM public."Payment" p JOIN public."User" u ON u.id = p."userId"
            WHERE p.provider = 'paypal' AND p.status = 'pending'
              AND p."createdAt" < NOW() - ($1 || ' minutes')::interval
-           ORDER BY p."createdAt"""", str(minutes)
+           ORDER BY p."createdAt" ASC""",
+        str(minutes)
     )
 
 async def get_stale_transfer_payments(hours: int):
@@ -183,7 +184,8 @@ async def get_stale_transfer_payments(hours: int):
            FROM public."ManualPayment" mp JOIN public."User" u ON u.id = mp."userId"
            WHERE mp.status = 'pending'
              AND mp."createdAt" < NOW() - ($1 || ' hours')::interval
-           ORDER BY mp."createdAt"""", str(hours)
+           ORDER BY mp."createdAt" ASC""",
+        str(hours)
     )
 
 async def get_stale_validated_transfers(minutes: int):
@@ -192,5 +194,6 @@ async def get_stale_validated_transfers(minutes: int):
            FROM public."ManualPayment" mp JOIN public."User" u ON u.id = mp."userId"
            WHERE mp.status = 'validated'
              AND mp."validatedAt" < NOW() - ($1 || ' minutes')::interval
-           ORDER BY mp."validatedAt"""", str(minutes)
+           ORDER BY mp."validatedAt" ASC""",
+        str(minutes)
     )
