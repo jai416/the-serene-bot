@@ -46,3 +46,61 @@ def format_payment_row(p) -> str:
         f"  Monto: ${p['amount']:.2f} | Tipo: {p.get('productType', p.get('plan', 'N/A'))}\n"
         f"  Creado: {p['createdAt'].strftime('%Y-%m-%d %H:%M') if p.get('createdAt') else '?'}\n"
     )
+
+
+# ── Fase 5: voz (edge-tts + ffmpeg), fail-silent ──────────────────
+
+async def speak(bot_or_app=None, chat_id: int = None, text: str = "", voice: str = "es-ES-AlvaroNeural"):
+    """Envía un mensaje de voz con edge-tts. NUNCA lanza excepciones:
+    si falta una dependencia o falla la conversión, solo registra y retorna."""
+    try:
+        import edge_tts  # noqa: F401
+    except ImportError as e:
+        logger.info(f"speak omitido (edge-tts no instalado): {e}")
+        return
+    try:
+        import asyncio
+        import tempfile
+        import os
+        import subprocess
+        import imageio_ffmpeg
+        ffmpeg_bin = imageio_ffmpeg.get_ffmpeg_exe()
+    except ImportError:
+        import shutil
+        ffmpeg_bin = shutil.which("ffmpeg")
+        if not ffmpeg_bin:
+            logger.info("speak omitido (ni imageio-ffmpeg ni ffmpeg del sistema)")
+            return
+    except Exception as e:
+        logger.info(f"speak omitido ({e})")
+        return
+    mp3_path = ogg_path = None
+    try:
+        import edge_tts
+        communicate = edge_tts.Communicate(text, voice)
+        fd, mp3_path = tempfile.mkstemp(suffix=".mp3")
+        os.close(fd)
+        await communicate.save(mp3_path)
+        ogg_path = mp3_path + ".ogg"
+        proc = await asyncio.create_subprocess_exec(
+            ffmpeg_bin, "-y", "-loglevel", "error", "-i", mp3_path,
+            "-c:a", "libopus", "-b:a", "32k", ogg_path,
+            stdout=asyncio.subprocess.DEVNULL, stderr=asyncio.subprocess.DEVNULL,
+        )
+        await asyncio.wait_for(proc.wait(), timeout=60)
+        if proc.returncode != 0:
+            logger.warning("speak: ffmpeg falló"); return
+        bot = _get_bot(bot_or_app)
+        target = chat_id or TELEGRAM_GROUP_ID
+        if not target:
+            logger.warning("speak: sin chat_id ni TELEGRAM_GROUP_ID"); return
+        with open(ogg_path, "rb") as f:
+            await bot.send_voice(chat_id=target, voice=f)
+        logger.info(f"speak OK: {text[:40]!r}")
+    except Exception as e:
+        logger.warning(f"speak falló (silencioso): {e}")
+    finally:
+        for p in (mp3_path, ogg_path):
+            if p:
+                try: os.unlink(p)
+                except Exception: pass
