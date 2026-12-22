@@ -50,7 +50,7 @@ async def post_init(app: Application):
     await app.bot.set_my_commands([
         ("grupo", "ID del grupo actual"),
         ("start", "Bienvenida y comandos"),
-        ("estado", "Resumen del día"),
+        ("estado", "Estado + alertas — solo admin"),
         ("pendientes", "Transfermóvil pendientes"),
         ("validados", "Transfermóvil validados"),
         ("cliente", "Buscar pedidos de un cliente"),
@@ -70,7 +70,7 @@ def main():
     app.add_handler(CommandHandler("start", cmd_start))
     app.add_handler(CommandHandler("grupo", cmd_grupo))
     app.add_handler(CommandHandler(["ayuda","help"], cmd_help))
-    app.add_handler(CommandHandler("estado", cmd_status))
+    app.add_handler(CommandHandler(["estado", "reporte"], cmd_status))  # Fase 2: unificados
     app.add_handler(CommandHandler("pendientes", cmd_pending))
     app.add_handler(CommandHandler("validados", cmd_validated))
     app.add_handler(CommandHandler("cliente", cmd_cliente))

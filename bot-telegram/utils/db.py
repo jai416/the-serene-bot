@@ -197,3 +197,38 @@ async def get_stale_validated_transfers(minutes: int):
            ORDER BY mp."validatedAt" ASC""",
         str(minutes)
     )
+
+# ── Fase 2: estadísticas de cola de análisis y leads ──────────────
+
+async def get_queue_stats():
+    """Análisis 24h: totales por estado de AnalysisJob (solo SELECT)."""
+    return await queryrow("""
+        SELECT
+            (SELECT COUNT(*) FROM public."AnalysisJob" WHERE "createdAt" >= NOW() - interval '24 hours') AS jobs_24h,
+            (SELECT COUNT(*) FROM public."AnalysisJob" WHERE status = 'PENDING') AS pending,
+            (SELECT COUNT(*) FROM public."AnalysisJob" WHERE status = 'PROCESSING') AS processing,
+            (SELECT COUNT(*) FROM public."AnalysisJob" WHERE status = 'FAILED' AND "createdAt" >= NOW() - interval '24 hours') AS failed_24h,
+            (SELECT COUNT(*) FROM public."AnalysisJob" WHERE "leaseUntil" IS NOT NULL AND "leaseUntil" > NOW()) AS leased
+    """)
+
+async def get_failed_analysis_24h():
+    """AnalysisJob fallidos en 24h con email del usuario (para alertas)."""
+    return await query("""
+        SELECT j.id, j.status, j.attempts, j.error, j."createdAt",
+               u.email AS user_email
+        FROM public."AnalysisJob" j
+        JOIN public."User" u ON u.id = j."userId"
+        WHERE j.status = 'FAILED' AND j."createdAt" >= NOW() - interval '24 hours'
+        ORDER BY j."createdAt" DESC
+        LIMIT 10
+    """)
+
+async def get_unread_leads():
+    """ContactMessage sin leer (columna real: read Boolean)."""
+    return await query("""
+        SELECT id, name, email, subject, message, "createdAt"
+        FROM public."ContactMessage"
+        WHERE "read" = false
+        ORDER BY "createdAt" DESC
+        LIMIT 50
+    """)

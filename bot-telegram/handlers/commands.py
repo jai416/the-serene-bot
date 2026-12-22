@@ -2,6 +2,7 @@ from telegram import Update
 from telegram.ext import ContextTypes
 import utils.db as db
 from utils.telegram import reply, format_payment_row
+from config.settings import ADMIN_TELEGRAM_IDS
 import logging
 
 logger = logging.getLogger(__name__)
@@ -35,17 +36,70 @@ async def cmd_grupo(update: Update, context: ContextTypes.DEFAULT_TYPE):
     await reply(update, f"📌 ID de este chat: <code>{chat.id}</code>\nTipo: {chat.type}\nTítulo: {chat.title or '—'}")
 
 async def cmd_status(update: Update, context: ContextTypes.DEFAULT_TYPE):
-    if not await db.get_user_role(update.effective_user.id):
-        await reply(update, "❌ No autorizado."); return
-    s = await db.get_today_summary()
-    if not s:
-        await reply(update, "No se pudo obtener resumen."); return
-    await reply(update,
-        f"📊 <b>Resumen del día</b>\n\n"
-        f"💳 Pagos: {s['payments_today']} | 💰 ${float(s['revenue_today']):.2f}\n"
-        f"👥 Usuarios nuevos: {s['new_users']}\n"
-        f"🏦 Transfer: {s['transfer_today']} ({s['transfer_pending']} pend, {s['transfer_validated']} val)"
-    )
+    # Fase 2: /estado + /reporte unificados. ADMIN-only (settings + rol en DB).
+    uid = update.effective_user.id
+    role = await db.get_user_role(uid)
+    if not (uid in ADMIN_TELEGRAM_IDS or role == "ADMIN"):
+        await reply(update, "❌ Solo admin."); return
+    lines = ["📊 <b>Estado del negocio</b>\n"]
+    # Pagos hoy
+    try:
+        s = await db.get_today_summary()
+        if s:
+            lines.append(
+                f"<b>Hoy:</b>\n"
+                f"💳 Pagos: {s['payments_today']} | 💰 ${float(s['revenue_today']):.2f}\n"
+                f"👥 Usuarios nuevos: {s['new_users']}\n"
+                f"🏦 Transfer: {s['transfer_today']} ({s['transfer_pending']} pend, {s['transfer_validated']} val)\n"
+            )
+    except Exception as e:
+        logger.error(f"cmd_status today: {e}"); lines.append("⚠️ Error en resumen del día\n")
+    # 7 días
+    try:
+        w = await db.get_period_summary("CURRENT_DATE - interval '7 days'")
+        if w:
+            lines.append(
+                f"<b>Últimos 7 días:</b>\n"
+                f"Pagos: {w['total_payments']} | ${float(w['total_revenue']):.2f}\n"
+                f"Nuevos: {w['new_users']} | Pagaron: {w['paying_users']}\n"
+                f"Transfer: {w['total_transfers']} | Activados: {w['transfers_activated']}\n"
+            )
+    except Exception as e:
+        logger.error(f"cmd_status 7d: {e}"); lines.append("⚠️ Error en resumen 7 días\n")
+    # Análisis 24h
+    try:
+        q = await db.get_queue_stats()
+        if q:
+            lines.append(
+                f"<b>Análisis 24h:</b>\n"
+                f"🧠 Jobs: {q['jobs_24h']} | Pend: {q['pending']} | Proc: {q['processing']} | Fallidos: {q['failed_24h']}\n"
+            )
+    except Exception as e:
+        logger.error(f"cmd_status queue: {e}"); lines.append("⚠️ Error en estadísticas de análisis\n")
+    # Alertas
+    alertas = []
+    try:
+        from config.settings import PAYPAL_TIMEOUT_MINUTES, QVAPAY_TIMEOUT_MINUTES, TRANSFER_PENDING_TIMEOUT_HOURS
+        pp = await db.get_stale_paypal_payments(PAYPAL_TIMEOUT_MINUTES)
+        if pp: alertas.append(f"💳 PayPal stale (> {PAYPAL_TIMEOUT_MINUTES} min): {len(pp)}")
+        qq = await db.get_stale_qvapay_payments(QVAPAY_TIMEOUT_MINUTES)
+        if qq: alertas.append(f"🟡 QvaPay stale (> {QVAPAY_TIMEOUT_MINUTES} min): {len(qq)}")
+        tt = await db.get_stale_transfer_payments(TRANSFER_PENDING_TIMEOUT_HOURS)
+        if tt: alertas.append(f"🏦 Transfer pendientes (> {TRANSFER_PENDING_TIMEOUT_HOURS}h): {len(tt)}")
+        va = await db.get_validated_transfers()
+        if va: alertas.append(f"🔓 Transfer validados sin activar: {len(va)}")
+        ld = await db.get_unread_leads()
+        if ld: alertas.append(f"📩 ContactMessage sin leer: {len(ld)}")
+        fj = await db.get_failed_analysis_24h()
+        if len(fj) > 3: alertas.append(f"🧠 AnalysisJob fallidos 24h: {len(fj)}")
+    except Exception as e:
+        logger.error(f"cmd_status alertas: {e}"); alertas.append("⚠️ Error calculando alertas")
+    lines.append("\n<b>🚨 Alertas:</b>\n" + ("\n".join(f"• {a}" for a in alertas) if alertas else "✅ Sin alertas"))
+    await reply(update, "\n".join(lines))
+
+async def cmd_reporte(update: Update, context: ContextTypes.DEFAULT_TYPE):
+    # Fase 2: /reporte es alias de /estado unificado.
+    await cmd_status(update, context)
 
 async def cmd_pending(update: Update, context: ContextTypes.DEFAULT_TYPE):
     if not await db.get_user_role(update.effective_user.id):
